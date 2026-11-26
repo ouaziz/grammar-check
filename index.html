@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Correcteur FR / EN</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen p-6">
+  <div class="max-w-3xl mx-auto bg-white rounded-xl shadow-md p-6">
+    <div class="flex justify-between items-center mb-4">
+      <h1 class="text-2xl font-bold text-slate-900">Correcteur Orthographe & Grammaire</h1>
+      <select id="lang" class="border border-slate-300 rounded-lg px-3 py-2 bg-white">
+        <option value="fr">Français</option>
+        <option value="en-US">Anglais (US)</option>
+        <option value="en-GB">Anglais (UK)</option>
+        <option value="auto">Détection automatique</option>
+      </select>
+    </div>
+
+    <textarea id="inputText" rows="6" class="w-full border border-slate-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Collez votre texte ici..."></textarea>
+
+    <div class="mt-4 flex gap-3">
+      <button onclick="checkText()" id="btnCheck" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2 rounded-lg transition">
+        Corriger le texte
+      </button>
+      <button onclick="applyAll()" id="btnApply" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2 rounded-lg transition">
+        Tout accepter
+      </button>
+    </div>
+
+    <div id="results" class="mt-6 space-y-3"></div>
+  </div>
+
+  <script>
+    let currentMatches = [];
+
+    async function checkText() {
+      const text = document.getElementById('inputText').value;
+      const lang = document.getElementById('lang').value;
+      const resultsDiv = document.getElementById('results');
+      const btnCheck = document.getElementById('btnCheck');
+
+      if (!text.trim()) return;
+
+      btnCheck.disabled = true;
+      btnCheck.textContent = 'Analyse...';
+      resultsDiv.innerHTML = '';
+
+      try {
+        const params = new URLSearchParams();
+        params.append('text', text);
+        params.append('language', lang);
+
+        const res = await fetch('https://api.languagetool.org/v2/check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: params
+        });
+
+        const data = await res.json();
+        currentMatches = data.matches;
+        renderMatches(text, currentMatches);
+      } catch (err) {
+        resultsDiv.innerHTML = `<p class="text-red-600">Erreur lors de la connexion à l'API.</p>`;
+      } finally {
+        btnCheck.disabled = false;
+        btnCheck.textContent = 'Corriger le texte';
+      }
+    }
+
+    function renderMatches(text, matches) {
+      const resultsDiv = document.getElementById('results');
+      const btnApply = document.getElementById('btnApply');
+
+      if (matches.length === 0) {
+        btnApply.classList.add('hidden');
+        resultsDiv.innerHTML = `<div class="p-4 bg-emerald-50 text-emerald-700 rounded-lg font-medium">Aucune faute détectée !</div>`;
+        return;
+      }
+
+      btnApply.classList.remove('hidden');
+      matches.forEach((m, index) => {
+        const wrongWord = text.substr(m.offset, m.length);
+        const suggestions = m.replacements.slice(0, 4).map(r => 
+          `<button onclick="replaceSingle(${index}, '${r.value.replace(/'/g, "\\'")}')" class="bg-blue-100 hover:bg-blue-200 text-blue-800 px-2 py-1 rounded text-sm font-medium mr-2 mt-1">${r.value}</button>`
+        ).join('');
+
+        resultsDiv.innerHTML += `
+          <div class="border border-slate-200 rounded-lg p-4 bg-slate-50">
+            <div class="text-sm text-red-600 font-semibold line-through">${wrongWord}</div>
+            <p class="text-slate-700 text-sm mt-1">${m.message}</p>
+            <div class="mt-2">${suggestions || '<span class="text-xs text-slate-400">Aucune suggestion</span>'}</div>
+          </div>
+        `;
+      });
+    }
+
+    function replaceSingle(matchIndex, replacement) {
+      const textarea = document.getElementById('inputText');
+      const m = currentMatches[matchIndex];
+      const text = textarea.value;
+      textarea.value = text.slice(0, m.offset) + replacement + text.slice(m.offset + m.length);
+      checkText();
+    }
+
+    function applyAll() {
+      const textarea = document.getElementById('inputText');
+      let text = textarea.value;
+      // Appliquer de la fin vers le début pour ne pas décaler les index
+      [...currentMatches].reverse().forEach(m => {
+        if (m.replacements.length > 0) {
+          text = text.slice(0, m.offset) + m.replacements[0].value + text.slice(m.offset + m.length);
+        }
+      });
+      textarea.value = text;
+      checkText();
+    }
+  </script>
+</body>
+</html>
